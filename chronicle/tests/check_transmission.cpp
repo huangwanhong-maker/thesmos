@@ -87,8 +87,8 @@ int main() {
 
   // ---- 1. The fifth version ----
   {
-    const auto direct = bh::revision_faults(bh::fourth_base(), bh::base());
-    const auto by_kategoria = bh::admit_revision(bh::fourth_base(), bh::base());
+    const auto direct = bh::revision_faults(bh::fourth_base(), bh::fifth_base());
+    const auto by_kategoria = bh::admit_revision(bh::fourth_base(), bh::fifth_base());
     calx::random::Stream r(20261127, 37, 0, 0);
     int carried = 0;
     const auto& v4 = bh::fourth_base();
@@ -104,15 +104,15 @@ int main() {
         }
         rec.facts.push_back(std::move(f));
       }
-      const auto m = bh::carry(rec, v4, bh::base());
-      carried += m.lost.empty() && m.problems.empty() && bh::carried_as_extension(rec, v4, bh::base()).holds();
+      const auto m = bh::carry(rec, v4, bh::fifth_base());
+      carried += m.lost.empty() && m.problems.empty() && bh::carried_as_extension(rec, v4, bh::fifth_base()).holds();
     }
-    const bh::CountsAs* rule = bh::base().counts_as.empty() ? nullptr : &bh::base().counts_as.front();
+    const bh::CountsAs* rule = bh::fifth_base().counts_as.empty() ? nullptr : &bh::fifth_base().counts_as.front();
     s.require("the base's fifth version, with the author's kind and provider carried, the category of a reading by an operative and the counts-as rule to its provider "
               "under a declaration, is a revision of the fourth admitted directly and by kategoria, renaming nothing; 50 random records of the fourth carry to it as "
               "the left Kan extension (Proposition 37)",
               direct.empty() && by_kategoria.admitted() && carried == 50 && rule && rule->where_declared == "operatives transmit to their provider" &&
-                  bh::base().category("reading by an operative"),
+                  bh::fifth_base().category("reading by an operative"),
               (direct.empty() ? std::string() : direct.front()) + " / " + by_kategoria.verdict.reason);
   }
 

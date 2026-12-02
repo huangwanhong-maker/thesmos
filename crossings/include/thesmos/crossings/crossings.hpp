@@ -33,6 +33,7 @@
 
 #include <symploke/jsonld/json.hpp>
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <string_view>
@@ -63,14 +64,8 @@ using passports::write;
 
 // ---- Trees and heads ----------------------------------------------------------------------------------------------------------
 
-inline std::string leaf(const archeion::fixity::Entry& e) { return e.seal + "\x1e" + e.about; }
-
-inline std::vector<std::string> leaves(const archeion::fixity::Journal& j) {
-  std::vector<std::string> out;
-  out.reserve(j.entries.size());
-  for (const auto& e : j.entries) out.push_back(leaf(e));
-  return out;
-}
+using passports::leaf;
+using passports::leaves;
 
 
 inline Head head(const std::string& community, const State& s) { return {community, s.journal.entries.size(), archeion::fixity::merkle_root(leaves(s.journal))}; }
@@ -250,6 +245,46 @@ inline Issued issue(const std::string& home, const State& s, const std::string& 
   }
   p.head = head(home, s);
   return {true, "issued", p};
+}
+
+// ---- The birth of a group formed within another (decision 0017) -------------------------------------------------------------------
+
+// A founding verified across the two records (Proposition 49): it is the birth its certificate names exactly when the new record
+// begins with a founding that carries a certificate of a formation within the upstream group; the upstream register holds the group
+// under that petition, kind and charter; the act at the certificate's place has its seal and the upstream tree at that place its
+// root; the first holders, what the group is formed under, its term and its upstream chain are the register's; and every head the
+// founding declares is one the upstream record knows. The new group's own fold has held its founding charter to the certificate's
+// digest and to what it is formed under, so that a founding admitted there and verified here is the group the upstream group formed.
+inline apodeixis::kernel::Verdict verify_birth(const State& upstream, const State& born) {
+  using apodeixis::kernel::Verdict;
+  const std::string claim = "the founding of " + born.community + " is the birth its certificate names within " + upstream.community;
+  if (born.readings.empty() || born.readings.front().kind != "found") return Verdict::no(claim, "the record does not begin with a founding");
+  const acts::Act& f = born.readings.front();
+  const auto cert = chronicle::read_certificate(f.field("certificate"));
+  if (!cert) return Verdict::no(claim, "the founding carries no certificate that reads");
+  if (!born.origin.formed || born.origin.seal != cert->seal) return Verdict::no(claim, "the record's state does not hold the certificate its founding carries");
+  if (cert->within != upstream.community) return Verdict::no(claim, "the certificate is of a formation within " + cert->within);
+  if (cert->group != born.community) return Verdict::no(claim, "the certificate is of the group " + cert->group);
+  const auto issued = chronicle::certificate(upstream, cert->group);
+  if (!issued) return Verdict::no(claim, "the upstream register holds no group named " + cert->group);
+  if (issued->item != cert->item || issued->kind != cert->kind) return Verdict::no(claim, "the upstream register holds the group under another petition or kind");
+  if (issued->charter != cert->charter) return Verdict::no(claim, "the charter admitted upstream is not the one the certificate names");
+  if (issued->place != cert->place || issued->seal != cert->seal) return Verdict::no(claim, "the act that admitted the group upstream is not the one the certificate names");
+  if (issued->size != cert->size || issued->root != cert->root) return Verdict::no(claim, "the upstream head at the admission is not the one the certificate names");
+  if (issued->holders != cert->holders) return Verdict::no(claim, "the first holders admitted upstream are not those the certificate names");
+  if (issued->requirements != cert->requirements || issued->term != cert->term) return Verdict::no(claim, "what the group is formed under upstream is not what the certificate carries");
+  if (issued->lineage != cert->lineage) return Verdict::no(claim, "the upstream chain is not the one the certificate names");
+  if (f.has("heads")) {
+    const auto doc = symploke::jsonld::parse(f.field("heads"));
+    for (const auto& x : doc.items) {
+      const Head h{x.get("community")->text, static_cast<std::size_t>(std::stoull(x.get("size")->lexical)), archeion::fixity::from_hex(x.get("root")->text)};
+      const auto known = upstream.heads.find(h.community);
+      if (known == upstream.heads.end() || std::none_of(known->second.begin(), known->second.end(), [&](const Head& k) { return same(k, h); }))
+        return Verdict::no(claim, "the founding declares a head of " + h.community + " that the upstream record does not know");
+    }
+  }
+  return Verdict::yes(claim, "the upstream register holds the group under the petition " + cert->item + ", admitted by the act at place " + std::to_string(cert->place + 1) +
+                                 " of its chronicle, whose seal and head the certificate names");
 }
 
 // What a verifier knows: the heads of homes it knows itself, and the heads of notaries whose witness it accepts.

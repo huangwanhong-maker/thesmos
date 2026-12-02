@@ -53,6 +53,48 @@ struct Profile {
     bool overdue = false;
   };
   std::vector<PostedWork> posted_work;
+  // Legislation (decision 0016): the bills open and the statute book. Every reader sees that a bill is open or that an amendment was
+  // adopted, with its title, level, decision, count and the parts it changes; the text of a change is shown only where every part it
+  // changes is shown to the reader.
+  struct Bill {
+    std::string id, title, decision, level, author, change;
+    std::vector<std::string> parts;
+    long long opened = 0, ripe = 0, lapses = -1;  // the turn from which it may be adopted; the last turn at which it may be, or -1
+    std::string favour, total;                    // the count so far, as exact rationals in text
+    bool passing = false, by_patch = false;
+    std::string fault;                            // why it could not be adopted as the charter now stands, or empty
+    // Decision 0019: how many abstained and cast ballots as written; the quorum asked and the turnout, as exact rationals in text; the
+    // outcome an office attested, with its method and tally.
+    long long abstained = 0, cast = 0;
+    std::string quorum, present, members;
+    std::string attested, method, tally;
+  };
+  std::vector<Bill> bills;
+  std::vector<Enactment> enactments;  // each with the text of its change only where shown
+  // Groups formed within (decision 0017), shown to every reader: the register, and each petition not yet closed with its examination,
+  // so that a formation is decided in the open. What the group itself was formed within, and the turn at which it ends or ended.
+  struct Group {
+    std::string name, kind, status, by;
+    long long turn = 0, term = -1;
+  };
+  std::vector<Group> groups;
+  struct Asked {
+    std::string id, kind, name, status, petitioner, decided_by, finding;
+    long long opened = 0, due = -1, revisions = 0;
+    bool overdue = false;
+    std::vector<std::string> founders, awaiting, findings;
+  };
+  std::vector<Asked> petitions;
+  std::string formed_within, formed_as;
+  std::vector<std::string> lineage;
+  long long ends = -1;
+  // Continuity (decision 0018), shown to every reader: what waits for a power no party now has, with how it may be restored; and, when
+  // "holders" is shown, who acts in a vacant office and which holders hold over past their term.
+  std::vector<Stall> stalls;
+  struct Acting {
+    std::string position, party, how;  // how: "acting" (for a vacant office), "held over" (past its term), "caretaker"
+  };
+  std::vector<Acting> acting;
 };
 
 // The profile of a community for a reader (a party of the community or none, for the public).
@@ -83,7 +125,7 @@ inline Profile profile(const State& s, const std::string& reader = {}) {
       if (!h.withdrawn && thesmos::holdings::sees(h.visibility, p.reader_positions)) p.holdings.push_back(h);
   if (p.shown.count("rulings"))
     for (const auto& [id, r] : s.rulings) p.rulings.push_back(r);
-  const long long now = s.acts.empty() ? 0 : s.acts.back().turn;
+  const long long now = reading_turn(s);
   if (p.shown.count("work"))
     for (const auto& [id, i] : s.work_items) {
       const std::string st = work_state(s, i, now);
@@ -94,6 +136,93 @@ inline Profile profile(const State& s, const std::string& reader = {}) {
       auto& n = p.items[i.type];
       n.first++, n.second += overdue(i, now);
     }
+  // Legislation (decision 0016).
+  auto text_shown = [&](const std::vector<std::string>& parts) {
+    for (const auto& part : parts)
+      if (!thesmos::holdings::sees(constitutions::shown(s.rules, part), p.reader_positions)) return false;
+    return !parts.empty();
+  };
+  for (const auto& [id, pr] : s.proposals) {
+    if (pr.status != "open" || pr.change.empty() || constitutions::decides_at(s.rules, pr.decision) < 0) continue;
+    Profile::Bill b;
+    b.id = id, b.title = pr.title, b.decision = pr.decision, b.level = pr.level, b.author = pr.author, b.opened = pr.opened;
+    b.by_patch = pr.change.count("patch") > 0;
+    std::string text;
+    if (pr.change.count("dissolve")) {  // decision 0017
+      b.parts = {"dissolution"}, b.level = "constitutional";
+      text = pr.change.at("dissolve");
+    } else if (b.by_patch) {
+      constitutions::Amended am;
+      b.fault = detail::bill_fault(s, pr.change.at("patch"), pr.decision, id, am);
+      b.parts = am.parts;
+      if (!am.level.empty()) b.level = am.level;
+      text = pr.change.at("patch");
+    } else {
+      Constitution next;
+      constitutions::Change what;
+      b.fault = detail::named_fault(s, pr.change, pr.decision, now, next, what);
+      b.parts = what.parts;
+      for (const auto& [k, v] : pr.change) text += (text.empty() ? "" : "; ") + k + " = " + v;
+    }
+    if (const auto d = s.rules.aggregation.find(pr.decision); d != s.rules.aggregation.end()) {
+      b.ripe = pr.opened + constitutions::wait(s.rules, d->second.tempo);
+      const auto unit = procedures::unit_named(d->second.count_by);
+      const auto rule = procedures::read_rule(d->second.rule);
+      if (unit && rule) {
+        const procedures::Tally tally = procedures::decide(s.parties, pr.ballots(), *unit, *rule, d->second.weights);
+        b.favour = tally.count.favour.str(), b.total = tally.count.total.str(), b.passing = tally.passed;
+      }
+    }
+    b.lapses = lapses_after(s.rules, pr);
+    b.abstained = static_cast<long long>(pr.abstained.size()), b.cast = static_cast<long long>(pr.cast.size());
+    b.attested = pr.attested, b.method = pr.method, b.tally = pr.tally;
+    if (const auto d = s.rules.aggregation.find(pr.decision); d != s.rules.aggregation.end()) {
+      const auto [present, members] = detail::turnout(s, d->second, pr);
+      b.present = present.str(), b.members = members.str();
+      if (d->second.has_quorum) b.quorum = d->second.quorum.str();
+      if (!d->second.attested_by.empty()) b.passing = pr.attested == "passed", b.method = b.method.empty() ? d->second.method : b.method;
+    }
+    if (text_shown(b.parts)) b.change = text;
+    p.bills.push_back(std::move(b));
+  }
+  for (Enactment e : s.enactments) {
+    if (!text_shown(e.parts)) e.change.clear();
+    p.enactments.push_back(std::move(e));
+  }
+  // The formation of groups within (decision 0017).
+  for (const auto& [name, f] : s.formed) p.groups.push_back({name, f.kind, f.status, f.by, f.turn, f.term});
+  for (const auto& [id, q] : s.petitions) {
+    const auto it = s.items.find(id);
+    if (it == s.items.end()) continue;
+    const Item& item = it->second;
+    if (item.status != "open" && item.status != "returned" && item.status != "review") continue;
+    Profile::Asked x;
+    x.id = id, x.kind = q.kind, x.name = q.name, x.status = item.status, x.petitioner = item.author, x.finding = item.finding;
+    x.opened = item.opened, x.due = item.due, x.revisions = q.revisions, x.overdue = item.due >= 0 && now > item.due, x.founders = founders(q);
+    if (const auto r = s.rules.formation.kinds.find(q.kind); r != s.rules.formation.kinds.end())
+      x.decided_by = item.status == "review" ? s.rules.formation.review
+                     : r->second.by == "rule" ? std::string("rule")
+                     : r->second.by == "office" ? (r->second.office.empty() ? s.rules.formation.registrar : r->second.office)
+                                                : r->second.decision;
+    const Examination ex = examine(s, item, q);
+    x.findings = ex.findings, x.awaiting = ex.awaiting;
+    p.petitions.push_back(std::move(x));
+  }
+  if (s.origin.formed) p.formed_within = s.origin.within, p.formed_as = s.origin.kind, p.lineage = s.origin.lineage;
+  p.ends = ended_at(s);
+  // Continuity (decision 0018).
+  p.stalls = stalls(s, now);
+  if (p.shown.count("holders")) {
+    for (const auto& [position, b] : s.rules.boundary) {
+      if (!b.if_vacant.empty() && s.vacant(position))
+        for (const auto& [id, party] : s.parties.all())
+          if (s.acts_in(id, position)) p.acting.push_back({position, id, "acting"});
+      if (b.term > 0)
+        for (const auto& [key, since] : s.positions)
+          if (key.second == position && now > since + b.term) p.acting.push_back({position, key.first, "held over"});
+    }
+    for (const auto& [party, position] : s.caretakers) p.acting.push_back({position, party, "caretaker"});
+  }
   return p;
 }
 

@@ -33,6 +33,15 @@
 // position may declare a term in turns ("term": 20), read as the trigger rule that ends a position held for more than that many turns, an
 // effect by law (term_triggers); a body may declare its seats ("seats": 5), and the fold refuses any act that would give the body more
 // members than its seats. A term or seats that is no whole number of at least one is a fault (conditions 1 and 2).
+//
+// Since decision 0016 the general word for what a constitution constitutes is the group, and "group" is read wherever "community" was
+// written as a kind of party or a unit of count; a constitution is a group's charter. A charter read from its written form keeps that
+// form as a document (`source`), and a group amends any part of it by a JSON Patch (RFC 6902, symploke's `patch`) on the document: the
+// amended document is read again and admitted by the same nine conditions (`amended`). Each part is amended at a level (operational,
+// collective choice, constitutional), as the part "amendment" declares under "parts" by part or by JSON Pointer, else by the defaults
+// of `level_of_part`; a patch is decided at the highest level among the places it changes, or higher. What "amendment" entrenches by
+// the name of a part or by a JSON Pointer no patch changes. The name and the format are never amended, and compacts keep their own
+// changes.
 
 #pragma once
 
@@ -44,9 +53,12 @@
 #include <thesmos/kernel/kernel.hpp>
 
 #include <symploke/jsonld/json.hpp>
+#include <symploke/jsonld/patch.hpp>
+#include <thesmos/formation/formation.hpp>
 
 #include <algorithm>
 #include <optional>
+#include <functional>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -81,6 +93,11 @@ struct Boundary {
   std::string exit_office;  // exit "by the office": the office that ends the position (decision 0011)
   long long term = 0;       // the turns a holder holds it, after which the position ends by law; 0 for none (decision 0014)
   std::string term_unread;  // why a term written could not be read
+  // Continuity (decision 0018). Holdover: when the term has run and no holder within term remains, the holders past their term stay
+  // until one within term enters. Acting holders: while the position is vacant, the holders of these positions have its powers.
+  bool holdover = false;
+  std::vector<std::string> if_vacant;
+  std::string continuity_unread;
 };
 // A route for a type of item (decision 0011): the body that answers it, its term, the body that reviews its answers, and for questions
 // the subjects they may be about. Declared empty, it is a route that reaches no body, and its items are refused with the declaration.
@@ -88,6 +105,7 @@ struct Route {
   bool declared = false, empty = false;
   std::string body, review, term;
   std::vector<std::string> subjects;
+  std::string silence;  // what follows an item unanswered past its term: "" (it is marked overdue) or "review" (the review body answers) (decision 0018)
 };
 // A route for petitions of one kind: met by a deposit checked within a holding that declares review; adopted by a decision (named, or
 // the rule of amendment at a level); or carried by an office to another community.
@@ -152,6 +170,11 @@ struct Decision {
   std::string body, rule, count_by, tempo;  // the rule as its canonical text (a double majority written as an object read into it)
   procedures::Weights weights;              // for a count by weight: each member's declared weight (decision 0013)
   std::vector<std::string> unread;          // what of it could not be read
+  // Decision 0019. A quorum: the share of the body's members, in the decision's unit of count, that must have voted, cast a ballot or
+  // abstained. A decision "attested": its ballots are of any form, and the holder of an office attests its outcome by a named method.
+  bool has_quorum = false;
+  procedures::Rational quorum{0};
+  std::string attested_by, method;
 };
 struct Scene {
   std::vector<std::string> acts, read, write;
@@ -187,11 +210,25 @@ struct Passports {
   std::vector<std::string> named;         // the issuers it accepts by name
   std::vector<std::string> require;       // of the holder: "provider", "model"
   std::string status_by;                  // the position whose reports of heads and statuses the fold reads
+  std::string status_also_by;             // "upstream": the groups this group was formed within may make those reports too (decision 0017)
+};
+// The part "continuity" (decision 0018): the residual decision, by which a body fills a position that is vacant, has no acting holder
+// and cannot be entered by its ordinary rule.
+struct Continuity {
+  bool declared = false;
+  std::string residual;
+  std::vector<std::string> unread;
 };
 struct Amendment {
   std::map<std::string, std::string> by_level;  // level -> decision
   bool entrenched_declared = false;
   std::vector<std::string> entrenched;
+  // The level at which each part is amended by patch (decision 0016): a part's name, or a JSON Pointer into the charter, -> a level.
+  std::map<std::string, std::string> parts;
+  std::vector<std::string> parts_unread;
+  // Whether the charter declares the levels of its parts at all: one that does holds every amendment to them, the named changes too;
+  // one that does not keeps the older reading of its named changes, so that every sealed record replays.
+  bool parts_declared = false;
 };
 
 struct Constitution {
@@ -228,16 +265,22 @@ struct Constitution {
   Passports passports;  // from whom it accepts passports (decision 0009)
   Routes routes;        // a route for every directive (decision 0011)
   thesmos::work::Kinds work;  // the kinds of work it posts, their life declared as data (decision 0012)
+  thesmos::formation::Rules formation;  // how groups are formed within it, kind by kind (decision 0017)
+  Continuity continuity;                // how it keeps itself staffed (decision 0018)
   // Its part "behaviour" as written, and the taxonomy in force: the ground's and the base's, with the part's declarations (decision 0008).
   bool behaviour_declared = false;
   thesmos::behaviour::Part behaviour_written;
   thesmos::behaviour::Part behaviour = thesmos::behaviour::in_force({}, false);
   // Turns that must pass between a proposal and the act that decides it, by tempo (declared as "tempi", else these).
   std::map<std::string, long long> tempi = {{"operative", 0}, {"deliberative", 1}, {"constitutional", 3}};
+  // The charter as the document it was written as, with every change in force applied to it (decision 0016); null when the
+  // constitution was built in a program and never written.
+  Json source;
 };
 
+// "group" is the general word since decision 0016, and "community" its older spelling: both name the same kind and the same unit.
 inline const std::set<std::string>& kinds_of_party() {
-  static const std::set<std::string> s = {"person", "organisation", "operative", "community"};
+  static const std::set<std::string> s = {"person", "organisation", "operative", "community", "group"};
   return s;
 }
 inline const std::set<std::string>& units_of_count() {
@@ -257,13 +300,13 @@ inline const std::vector<std::string>& levels() {
 inline const std::set<std::string>& parts() {
   static const std::set<std::string> s = {"purpose", "positions", "holders", "boundary", "choice", "bodies", "aggregation", "scenes", "conversions", "receiving",
                                           "circulation", "claims", "custody", "preserved", "amendment", "records", "external", "holdings", "access", "work", "behaviour",
-                                          "passports", "routes", "rulings"};
+                                          "passports", "routes", "rulings", "formation", "continuity"};
   return s;
 }
 // The parts always public: what an outsider needs to judge whether to join, how to bring a claim (G8), from whom the community
 // accepts passports (decision 0009), and where each directive goes (decision 0011).
 inline const std::set<std::string>& always_public() {
-  static const std::set<std::string> s = {"purpose", "boundary", "claims", "passports", "routes"};
+  static const std::set<std::string> s = {"purpose", "boundary", "claims", "passports", "routes", "formation"};  // formation since decision 0017
   return s;
 }
 
@@ -347,12 +390,12 @@ inline std::vector<std::string> compact_ids(const Constitution& c, long long tur
 
 // Reads a constitution from its written form. Text that is not JSON is refused with its line and column; parts of unexpected
 // shape are read as absent, which admission then reports.
-inline Constitution read(std::string_view written) {
+inline Constitution read(const Json& doc) {
   using detail::strings;
   using detail::text;
-  const Json doc = symploke::jsonld::parse(written);
   if (!doc.is_object()) throw std::invalid_argument("thesmos::constitutions: a constitution is a JSON object");
   Constitution c;
+  c.source = doc;  // decision 0016
   c.format = text(doc.get("format"));
   c.name = text(doc.get("name"));
   c.purpose = text(doc.get("purpose"));
@@ -386,6 +429,14 @@ inline Constitution read(std::string_view written) {
         if (const auto n = detail::at_least_one(*t)) bd.term = *n;
         else bd.term_unread = "the term of the position " + name + " is no whole number of turns of at least one";
       }
+      if (const Json* x = v.get("on expiry")) {  // decision 0018
+        if (x->is_string() && x->text == "holdover") bd.holdover = true;
+        else if (!(x->is_string() && x->text == "vacancy")) bd.continuity_unread = "on the expiry of its term the position " + name + " is left to \"holdover\" or to \"vacancy\"";
+      }
+      if (const Json* x = v.get("if vacant")) {  // decision 0018
+        if (x->is_string() || x->is_array()) bd.if_vacant = strings(x);
+        else bd.continuity_unread = "the position " + name + " names the positions that act while it is vacant as a text or a list";
+      }
       c.boundary[name] = bd;
     }
   if (const Json* ch = doc.get("choice"); ch && ch->is_array())
@@ -413,8 +464,14 @@ inline Constitution read(std::string_view written) {
   if (const Json* a = doc.get("aggregation"); a && a->is_object())
     for (const auto& [name, v] : a->members) {
       Decision d{text(v.get("body")), {}, text(v.get("count by")), text(v.get("tempo"))};
+      if (d.count_by == "group") d.count_by = "community";  // decision 0016: one unit under both words
       d.rule = detail::rule(v.get("rule"), d.unread, "the decision " + name);       // decision 0013
       d.weights = detail::weights(v.get("weights"), d.unread, "the decision " + name);
+      if (const Json* q = v.get("quorum")) {  // decision 0019
+        if (const auto share = detail::weight(*q)) d.has_quorum = true, d.quorum = *share;
+        else d.unread.push_back("the decision " + name + " declares a quorum that is no whole number or fraction p/q");
+      }
+      d.attested_by = text(v.get("attested by")), d.method = text(v.get("method"));
       c.aggregation[name] = d;
     }
   if (const Json* s = doc.get("scenes"); s && s->is_object())
@@ -477,6 +534,14 @@ inline Constitution read(std::string_view written) {
       if (key == "entrenched") {
         c.amendment.entrenched_declared = v.is_array();
         c.amendment.entrenched = strings(&v);
+      } else if (key == "parts") {  // decision 0016
+        c.amendment.parts_declared = v.is_object();
+        if (!v.is_object()) c.amendment.parts_unread.push_back("the levels of the parts are declared in an object, a part or a JSON Pointer to a level");
+        else
+          for (const auto& [part, level] : v.members) {
+            if (level.is_string()) c.amendment.parts[part] = level.text;
+            else c.amendment.parts_unread.push_back("the part " + part + " is amended at a level that is no text");
+          }
       } else if (v.is_string())
         c.amendment.by_level[key] = v.text;
     }
@@ -519,8 +584,19 @@ inline Constitution read(std::string_view written) {
     }
     c.passports.require = strings(x->get("require"));
     c.passports.status_by = text(x->get("status by"));
+    c.passports.status_also_by = text(x->get("status also by"));
   }
   c.work = work::read(doc.get("work"));  // decision 0012
+  c.formation = thesmos::formation::read(doc.get("formation"));  // decision 0017
+  if (const Json* k = doc.get("continuity")) {  // decision 0018
+    c.continuity.declared = true;
+    if (!k->is_object()) c.continuity.unread.push_back("the part continuity is an object");
+    else
+      for (const auto& [key, x] : k->members) {
+        if (key == "residual" && x.is_string()) c.continuity.residual = x.text;
+        else c.continuity.unread.push_back(key == "residual" ? "the residual decision is named as a text" : "the part continuity has no clause \"" + key + "\"");
+      }
+  }
   if (const Json* r = doc.get("routes")) {  // decision 0011
     c.routes.declared = true;
     auto route = [&](const Json* x, const std::string& label) {
@@ -535,7 +611,7 @@ inline Constitution read(std::string_view written) {
         c.routes.unread.push_back("the route for " + label + " is neither an object nor declared empty (\"none\")");
         return out;
       }
-      out.body = text(x->get("body")), out.review = text(x->get("review")), out.subjects = strings(x->get("subjects"));
+      out.body = text(x->get("body")), out.review = text(x->get("review")), out.subjects = strings(x->get("subjects")), out.silence = text(x->get("silence"));
       if (const Json* term = x->get("term")) {
         if (term->is_number() && !term->lexical.empty() && term->lexical.find_first_not_of("0123456789") == std::string::npos) out.term = term->lexical;
         else if (term->is_string()) out.term = term->text;
@@ -573,6 +649,7 @@ inline Constitution read(std::string_view written) {
       if (v.is_number()) c.tempi[name] = static_cast<long long>(v.number);
   return c;
 }
+inline Constitution read(std::string_view written) { return read(symploke::jsonld::parse(written)); }
 
 // ---- Admission ----------------------------------------------------------------------------------------------------------------
 
@@ -619,6 +696,16 @@ inline std::vector<Fault> admission(const Constitution& c) {
     for (const auto& u : b.entry.unread) faults.push_back({1, "entry to " + name + " on application: " + u});
     if (b.exit == "by the office" && !c.positions.count(b.exit_office))
       faults.push_back({1, "exit from " + name + " is by the office " + (b.exit_office.empty() ? std::string("none named") : b.exit_office) + ", which the constitution lacks"});
+    // Continuity (decision 0018): holdover needs a term; the positions that act while one is vacant are declared, and are others.
+    if (!b.continuity_unread.empty()) faults.push_back({1, b.continuity_unread});
+    if (b.holdover && b.term <= 0) faults.push_back({1, "the position " + name + " holds over past a term, and declares none"});
+    known(b.if_vacant, "the position " + name + ", while it is vacant,");
+    if (detail::contains(b.if_vacant, name)) faults.push_back({1, "the position " + name + " names itself to act while it is vacant"});
+  }
+  if (c.continuity.declared) {
+    for (const auto& u : c.continuity.unread) faults.push_back({1, u});
+    if (!c.continuity.residual.empty() && !c.aggregation.count(c.continuity.residual))
+      faults.push_back({1, "the residual decision is " + c.continuity.residual + ", which has no rule"});
   }
   for (const Choice& rule : c.choice) {
     known({rule.who}, "a choice rule");
@@ -637,6 +724,25 @@ inline std::vector<Fault> admission(const Constitution& c) {
     for (const auto& [h, x] : c.holdings.holdings) names.holdings.insert(h);
     for (const auto& [d, x] : c.aggregation) names.decisions.insert(d);
     for (const auto& f : work::faults(c.work, names)) faults.push_back({1, f});
+  }
+  // The formation of groups within, within closure (decision 0017): every office, body, decision and tempo a rule names is declared;
+  // a register has a keeper; a petition left to an office reaches one.
+  if (c.formation.declared) {
+    const auto& f = c.formation;
+    for (const auto& u : f.unread) faults.push_back({1, u});
+    if (!f.kinds.empty() && (f.registrar.empty() || !c.positions.count(f.registrar)))
+      faults.push_back({1, "the register of groups formed within is kept by an office the constitution lacks: " + (f.registrar.empty() ? std::string("none named") : f.registrar)});
+    if (!f.review.empty() && !c.bodies.count(f.review)) faults.push_back({1, "petitions declined are reviewed by the body " + f.review + ", which the constitution lacks"});
+    if (f.silence == "review" && f.review.empty()) faults.push_back({1, "silence past the term goes to a review body, and the part formation names none"});
+    if (!f.term.empty() && f.term.find_first_not_of("0123456789") != std::string::npos && !c.tempi.count(f.term))
+      faults.push_back({1, "petitions are decided within " + f.term + ", neither a number of turns nor a declared tempo"});
+    if (!f.silence.empty() && f.term.empty()) faults.push_back({1, "a rule of silence needs the term past which it applies"});
+    for (const auto& [kind, r] : f.kinds) {
+      const std::string where = "the formation rule for " + kind;
+      known(r.founders, where);
+      if (r.by == "office" && !r.office.empty() && !c.positions.count(r.office)) faults.push_back({1, where + " is decided by the office " + r.office + ", which the constitution lacks"});
+      if (r.by == "decision" && !c.aggregation.count(r.decision)) faults.push_back({1, where + " is decided by " + r.decision + ", which has no rule"});
+    }
   }
   // The compacts ratified (decision 0013): each named, its terms standing and its own, its reservations admitted by them, and no compact
   // ratified twice over at once.
@@ -672,8 +778,13 @@ inline std::vector<Fault> admission(const Constitution& c) {
     }
     for (const auto& u : d.unread) faults.push_back({2, u});
     const auto rule = procedures::read_rule(d.rule);
+    // A decision attested by an office is counted by no rule of the kernel: its rule is written "attested" (decision 0019).
+    const bool attested = d.rule == "attested";
+    if (attested != !d.attested_by.empty()) faults.push_back({2, "the decision " + name + " is attested: its rule is \"attested\" and it names the office that attests it, both or neither"});
+    if (attested && !d.attested_by.empty() && !c.positions.count(d.attested_by)) faults.push_back({2, "the outcome of " + name + " is attested by " + d.attested_by + ", an office the constitution lacks"});
+    if (d.has_quorum && (!(procedures::Rational(0) < d.quorum) || procedures::Rational(1) < d.quorum)) faults.push_back({2, "the quorum of " + name + " is no share above nought and at most one"});
     if (d.rule.empty()) faults.push_back({2, "the decision " + name + " has no rule"});
-    else if (!rule) faults.push_back({2, "the decision " + name + " has the rule " + d.rule + ", which the kernel does not know"});
+    else if (!rule && !attested) faults.push_back({2, "the decision " + name + " has the rule " + d.rule + ", which the kernel does not know"});
     if (!units_of_count().count(d.count_by)) faults.push_back({2, "the decision " + name + " declares no unit of count"});
     // A count by weight declares a positive weight for some member, and a double majority counts by weight (decision 0013).
     bool weighed = false;
@@ -694,6 +805,18 @@ inline std::vector<Fault> admission(const Constitution& c) {
     if (it == c.amendment.by_level.end() || !c.aggregation.count(it->second)) faults.push_back({3, "the " + level + " level has no rule of amendment"});
   }
   if (!c.amendment.entrenched_declared) faults.push_back({3, "what is entrenched is not named"});
+  // The levels of the parts, where declared (decision 0016): each a level of the ground, each key a part's name or a JSON Pointer.
+  for (const auto& u : c.amendment.parts_unread) faults.push_back({3, u});
+  for (const auto& [part, level] : c.amendment.parts) {
+    if (std::find(levels().begin(), levels().end(), level) == levels().end()) faults.push_back({3, "the part " + part + " is amended at " + level + ", which is no level"});
+    if (!part.empty() && part.front() == '/' && !symploke::jsonld::pointer_tokens(part)) faults.push_back({3, "\"" + part + "\" is no JSON Pointer into the charter"});
+    // The rule of amendment is itself amended at the constitutional level: no declaration puts it, or a place within it, lower.
+    bool of_amendment = part == "amendment";
+    if (!part.empty() && part.front() == '/')
+      if (const auto t = symploke::jsonld::pointer_tokens(part); t && !t->empty() && t->front() == "amendment") of_amendment = true;
+    if (of_amendment && level != "constitutional")
+      faults.push_back({3, "the rule of amendment is amended at the constitutional level, and " + part + " is declared at another"});
+  }
   // 4. The route for claims is declared (it may be declared empty); and, where the constitution declares its routes, a route for every
   // directive (G8', decision 0011): applications, questions, petitions and every type of item its declared kinds open, each declared
   // (empty, if so), its bodies, decisions, holdings and offices declared, and the routes' claims agreeing with the part claims.
@@ -733,7 +856,12 @@ inline std::vector<Fault> admission(const Constitution& c) {
     }
     if (r.claims.declared && !r.claims.empty && (r.claims.body != c.claims.route || r.claims.review != c.claims.review))
       faults.push_back({4, "the routes restate the route for claims otherwise than the part claims"});
+    for (const Route* x : {&r.applications, &r.questions, &r.claims})  // decision 0018
+      if (!x->silence.empty() && (x->silence != "review" || x->review.empty() || x->term.empty()))
+        faults.push_back({4, "a route's silence goes to \"review\", and needs the term past which it applies and the body that reviews"});
     for (const auto& [type, x] : r.types) {
+      if (!x.silence.empty() && (x.silence != "review" || x.review.empty() || x.term.empty()))
+        faults.push_back({4, "the silence of the route for items of type " + type + " goes to \"review\", and needs a term and a review body"});
       if (!x.empty && x.body.empty()) faults.push_back({4, "the route for items of type " + type + " names no body"});
       body(x.body, "the route for items of type " + type), body(x.review, "the route for items of type " + type), term(x, "the route for items of type " + type);
     }
@@ -742,7 +870,7 @@ inline std::vector<Fault> admission(const Constitution& c) {
       const auto f = d.fixed.find("type");
       if (behaviour::primitive_of(c.behaviour, d.kind) != "request" || f == d.fixed.end()) continue;
       const std::string& type = f->second;
-      if (type != "application" && type != "question" && type != "petition" && !r.types.count(type))
+      if (type != "application" && type != "question" && type != "petition" && type != "formation" && !r.types.count(type))  // a petition to form a group is routed by the part formation
         faults.push_back({4, "the declared kind " + d.kind + " opens items of type " + type + ", for which the routes declare no route (G8')"});
     }
   }
@@ -793,7 +921,8 @@ inline std::vector<Fault> admission(const Constitution& c) {
   // The part passports, within closure (1): an acceptance the ground knows, requirements it knows, and a declared office of status.
   if (c.passports.declared) {
     const auto& x = c.passports;
-    if (x.accepted_from != "witnessed" && x.accepted_from != "recognised" && !(x.accepted_from == "named" && !x.named.empty()))
+    // Since decision 0017 also "upstream": the issuers whose heads the group's founding declares, as its upstream group knew them.
+    if (x.accepted_from != "witnessed" && x.accepted_from != "recognised" && x.accepted_from != "upstream" && !(x.accepted_from == "named" && !x.named.empty()))
       faults.push_back({1, "passports are accepted from issuers witnessed, recognised or named, and the constitution says none of these"});
     for (const auto& r : x.require)
       if (r != "provider" && r != "model") faults.push_back({1, "passports require of their holders a provider or a model, not " + r});
@@ -809,6 +938,8 @@ inline std::vector<Fault> admission(const Constitution& c) {
       if ((named && !may) || never)
         faults.push_back({1, "the office of status, " + x.status_by + ", may not report under the choice rules, so no head or status it found could be read"});
     }
+    if (!x.status_also_by.empty() && x.status_also_by != "upstream")
+      faults.push_back({1, "the reports of heads and statuses may also be made from upstream, and the constitution says from " + x.status_also_by});
   }
   // The part behaviour, within closure (1): its own faults of form, and the scenes and positions it names declared.
   if (c.behaviour_declared) {
@@ -853,7 +984,9 @@ inline holdings::Visibility shown(const Constitution& c, const std::string& part
 }
 inline bool may_hold(const Constitution& c, const std::string& position, kernel::Kind k) {
   const auto it = c.positions.find(position);
-  return it != c.positions.end() && detail::contains(it->second, std::string(kernel::word(k)));
+  if (it == c.positions.end()) return false;
+  if (k == kernel::Kind::community && detail::contains(it->second, "group")) return true;  // decision 0016: the same kind under both words
+  return detail::contains(it->second, std::string(kernel::word(k)));
 }
 inline long long wait(const Constitution& c, const std::string& tempo) {
   const auto it = c.tempi.find(tempo);
@@ -930,5 +1063,309 @@ inline std::map<std::string, Powers> powers(const std::map<std::string, std::set
   }
   return out;
 }
+
+// ---- Viability (decision 0018) ------------------------------------------------------------------------------------------------------
+
+// The positions of a body, or none where the charter lacks it.
+inline const std::vector<std::string>& positions_of(const Constitution& c, const std::string& body) {
+  static const std::vector<std::string> none;
+  const auto b = c.bodies.find(body);
+  return b == c.bodies.end() ? none : b->second.of;
+}
+
+// Whether a charter with its first holders can keep itself staffed (Definition 85 of the theory note). The positions that can come to
+// be filled are the least set that holds the first holders' positions and is closed under the rules of entry: a position entered
+// openly or on application; one sponsored, drawn by lot, decided or assigned by holders of positions already in the set; one that
+// follows a conversion such holders decide; one whose powers pass, while it is vacant, to a position in the set; and, where the charter
+// declares a residual decision whose body has a position in the set, every position. The findings name what can then never be staffed:
+// a position that can never be filled; a position that its first holders alone can hold, with no way to fill it once vacated; and a
+// body that can never have a member.
+struct Viability {
+  std::set<std::string> fillable;
+  std::vector<std::string> findings;
+  bool viable() const { return findings.empty(); }
+};
+inline Viability viability(const Constitution& c, const std::vector<std::pair<std::string, std::string>>& holders) {
+  Viability out;
+  std::set<std::string>& f = out.fillable;
+  for (const auto& [party, position] : holders)
+    if (c.positions.count(position)) f.insert(position);
+  auto any = [&](const std::vector<std::string>& positions) { return std::any_of(positions.begin(), positions.end(), [&](const std::string& p) { return f.count(p) > 0; }); };
+  auto decided = [&](const std::string& decision) {
+    const auto d = c.aggregation.find(decision);
+    return d != c.aggregation.end() && any(positions_of(c, d->second.body));
+  };
+  for (bool grew = true; grew;) {
+    grew = false;
+    const bool residual = !c.continuity.residual.empty() && decided(c.continuity.residual);
+    for (const auto& [name, kinds] : c.positions) {
+      if (f.count(name)) continue;
+      bool can = residual;
+      if (const auto b = c.boundary.find(name); b != c.boundary.end()) {
+        const Entry& e = b->second.entry;
+        if (b->second.has_entry)
+          can = can || e.mode == "open" || e.mode == "application" || (e.mode == "sponsored" && any(e.among)) || (e.mode == "lot" && !f.empty()) || (e.mode == "decided" && decided(e.decided_by)) ||
+                (e.mode == "assigned" && f.count(e.office)) || (e.mode == "after" && c.conversions.count(e.after) && decided(c.conversions.at(e.after).decided_by));
+        can = can || any(b->second.if_vacant);
+      }
+      if (can) f.insert(name), grew = true;
+    }
+  }
+  const bool residual_declared = !c.continuity.residual.empty() && decided(c.continuity.residual);
+  for (const auto& [name, kinds] : c.positions) {
+    if (!f.count(name)) {
+      out.findings.push_back("the position " + name + " can never come to be held: no rule of entry, acting holder or residual decision reaches it from the first holders");
+      continue;
+    }
+    const auto b = c.boundary.find(name);
+    if (!residual_declared && (b == c.boundary.end() || (!b->second.has_entry && !any(b->second.if_vacant))))
+      out.findings.push_back("the position " + name + " is held by its first holders alone: once vacated it can never be filled, having no rule of entry, no acting holder and no residual decision");
+  }
+  for (const auto& [name, body] : c.bodies)
+    if (!any(body.of)) out.findings.push_back("the body " + name + " can never have a member");
+  return out;
+}
+
+// ---- Amendment of a charter (decision 0016) ------------------------------------------------------------------------------------
+
+// The rank of a level among the three, lowest first; -1 for what is no level.
+inline int level_rank(const std::string& level) {
+  const auto& l = levels();
+  const auto it = std::find(l.begin(), l.end(), level);
+  return it == l.end() ? -1 : static_cast<int>(it - l.begin());
+}
+
+// The level at which a part is amended: as the part "amendment" declares it under "parts", else by default. The defaults follow
+// Ostrom's three levels. The rules of day-to-day conduct are operational: the work posted, the norms of access, what is held, the
+// receiving capacity, the registries and envoys. Who may do what and who decides it is of collective choice: positions, boundaries,
+// choice, bodies, scenes, conversions, routes, passports, the formation of groups within, circulation, the taxonomy, the policy of
+// records, compacts. How decisions and amendments themselves are made is constitutional, with everything unnamed: the purpose, the
+// decisions and their tempi, claims, custody, what is preserved, continuity, the rule of amendment.
+inline std::string level_of_part(const Constitution& c, const std::string& part) {
+  if (const auto it = c.amendment.parts.find(part); it != c.amendment.parts.end()) return it->second;
+  static const std::set<std::string> operational = {"work", "receiving", "external", "holdings", "access"};
+  static const std::set<std::string> collective = {"positions", "boundary", "choice",   "bodies",      "scenes",    "conversions", "routes",
+                                                   "passports", "formation", "circulation", "behaviour", "records", "compacts"};
+  if (operational.count(part)) return "operational";
+  if (collective.count(part)) return "collective choice";
+  return "constitutional";
+}
+
+// The highest level whose rule of amendment is a decision, as a rank; -1 when the decision amends nothing.
+inline int decides_at(const Constitution& c, const std::string& decision) {
+  int best = -1;
+  for (const auto& [level, d] : c.amendment.by_level)
+    if (d == decision) best = std::max(best, level_rank(level));
+  return best;
+}
+
+// What an amendment would change in a charter: the document that would be in force against the one in force.
+//
+// The places changed are the deepest members that differ: objects are descended into, and anything else is a place whole. The parts
+// changed are their first names. The level of a place is that of the most specific declaration that contains it (a JSON Pointer the
+// charter declares under "amendment.parts", else its part's), raised by any declared place within it that changes, and never below a
+// floor: a decision that amends, and the body that takes it, are amended at no lower level than the highest that decision amends, so
+// that the rule of change is changed only by itself or by a higher rule (Hart's secondary rule of change, kept at its own level). The
+// level of the amendment is the highest among its places.
+//
+// Refused at every level: a change of the name or of the format; a change of the compacts, which have their own changes; a change of
+// what the charter entrenches, named by part or by pointer; and the removal of an entrenchment, so that what a charter entrenches
+// stays entrenched for its life (a group that would be rid of it founds its successor).
+struct Change {
+  std::string why;                  // why no amendment may make it, or empty
+  std::vector<std::string> parts;   // the parts changed, in the order of their names
+  std::vector<std::string> places;  // the places changed, as JSON Pointers
+  std::string level;                // the least level at which it may be decided; empty when nothing changes
+};
+inline Change changed(const Constitution& c, const Json& doc) {
+  namespace js = symploke::jsonld;
+  Change out;
+  if (!c.source.is_object() || !doc.is_object()) {
+    out.why = "a charter is amended as a document, and one of the two is none";
+    return out;
+  }
+  auto differs = [&](const std::string& pointer) {
+    const Json *a = js::at(c.source, pointer), *b = js::at(doc, pointer);
+    return (a == nullptr) != (b == nullptr) || (a && b && !js::same(*a, *b));
+  };
+  for (const char* fixed : {"name", "format"})
+    if (differs(std::string("/") + fixed)) {
+      out.why = std::string("the ") + fixed + " of a charter is not amended";
+      return out;
+    }
+  if (differs("/external/compacts")) {
+    out.why = "compacts are ratified and withdrawn by their own changes, and no patch changes them";
+    return out;
+  }
+  for (const auto& e : c.amendment.entrenched) {
+    const bool pointer = !e.empty() && e.front() == '/';
+    if (!pointer && !c.source.has(e) && !doc.has(e)) continue;  // a property in words: no document is held to it here
+    if (differs(pointer ? e : "/" + js::escaped_token(e))) {
+      out.why = "the amendment changes " + e + ", which the charter entrenches";
+      return out;
+    }
+  }
+  {
+    std::set<std::string> kept;
+    if (const Json* e = js::at(doc, "/amendment/entrenched"); e && e->is_array())
+      for (const Json& x : e->items)
+        if (x.is_string()) kept.insert(x.text);
+    for (const auto& e : c.amendment.entrenched)
+      if (!kept.count(e)) {
+        out.why = "the amendment would unentrench " + e + ", and what a charter entrenches stays entrenched";
+        return out;
+      }
+  }
+  // The places changed.
+  std::vector<std::vector<std::string>> places;
+  std::vector<std::string> at;
+  const std::function<void(const Json*, const Json*)> walk = [&](const Json* a, const Json* b) {
+    if (a && b && a->is_object() && b->is_object()) {
+      std::set<std::string> names;
+      for (const auto& [name, v] : a->members) names.insert(name);
+      for (const auto& [name, v] : b->members) names.insert(name);
+      for (const auto& name : names) {
+        at.push_back(name);
+        walk(a->get(name), b->get(name));
+        at.pop_back();
+      }
+    } else if ((a == nullptr) != (b == nullptr) || (a && b && !js::same(*a, *b)))
+      places.push_back(at);
+  };
+  walk(&c.source, &doc);
+  // The declared places and the floors.
+  auto ranked = [](const std::string& level) {
+    const int r = level_rank(level);
+    return r < 0 ? 2 : r;  // what names no level is held to the highest; admission refuses such a charter
+  };
+  std::vector<std::pair<std::vector<std::string>, int>> declared;
+  for (const auto& [place, level] : c.amendment.parts)
+    if (!place.empty() && place.front() == '/')
+      if (const auto t = js::pointer_tokens(place); t && !t->empty()) declared.push_back({*t, ranked(level)});
+  std::map<std::pair<std::string, std::string>, int> floors;
+  for (const auto& [level, decision] : c.amendment.by_level) {
+    const int r = level_rank(level);
+    if (r < 0) continue;
+    auto raise = [&](const std::string& part, const std::string& name) {
+      int& f = floors[{part, name}];
+      f = std::max(f, r);
+    };
+    raise("aggregation", decision);
+    if (const auto d = c.aggregation.find(decision); d != c.aggregation.end() && !d->second.body.empty()) raise("bodies", d->second.body);
+  }
+  auto prefix = [](const std::vector<std::string>& p, const std::vector<std::string>& of) { return p.size() <= of.size() && std::equal(p.begin(), p.end(), of.begin()); };
+  int rank = -1;
+  std::set<std::string> parts;
+  for (const auto& p : places) {
+    parts.insert(p.front());
+    int own = ranked(level_of_part(c, p.front()));
+    std::size_t depth = 0;
+    for (const auto& [q, r] : declared)
+      if (prefix(q, p) && q.size() > depth) depth = q.size(), own = r;  // the most specific declaration that contains the place
+    for (const auto& [q, r] : declared)
+      if (q.size() > p.size() && prefix(p, q) && differs(js::pointer_of(q))) own = std::max(own, r);  // a declared place within it that changes
+    for (const auto& [key, r] : floors)
+      if (key.first == p.front() && (p.size() == 1 || p[1] == key.second)) own = std::max(own, r);  // the rule of change at its own level
+    rank = std::max(rank, own);
+    out.places.push_back(js::pointer_of(p));
+  }
+  out.parts.assign(parts.begin(), parts.end());
+  if (rank >= 0) out.level = levels()[static_cast<std::size_t>(rank)];
+  return out;
+}
+
+// A charter amended by a patch: the charter that would be in force, the parts and places it changes and the least level at which it
+// may be decided; or why the patch cannot amend this charter. The amended document is read again, so that its admission is judged on
+// what would be written. What is state more than text is carried over: the compacts ratified, with their reservations and
+// withdrawals; the norms of access a disclosure agreement added; the taxonomy in force where the patch leaves the part "behaviour" as
+// it was.
+struct Amended {
+  bool ok = false;
+  std::string why;
+  Constitution next;
+  std::vector<std::string> parts, places;
+  std::string level;
+};
+inline Amended amended(const Constitution& c, std::string_view patch_text) {
+  namespace js = symploke::jsonld;
+  Amended out;
+  if (!c.source.is_object()) {
+    out.why = "the charter in force is kept as no document here, so a patch has nothing to apply to";
+    return out;
+  }
+  Json operations;
+  try {
+    operations = js::parse(patch_text);
+  } catch (const std::exception& e) {
+    out.why = std::string("the patch is not JSON: ") + e.what();
+    return out;
+  }
+  // A bill says what it takes out of a list. An operation that replaces, removes or moves an element of a list by its place follows
+  // a test of that element, or of a value that holds it: places in a list shift as other amendments are adopted, and the test binds
+  // the operation to what its author read there.
+  if (operations.is_array()) {
+    Json stepped = c.source;
+    for (std::size_t k = 0; k < operations.items.size(); k++) {
+      const Json& op = operations.items[k];
+      const std::string name = detail::text(op.get("op"));
+      const std::string target = name == "replace" || name == "remove" ? detail::text(op.get("path")) : name == "move" ? detail::text(op.get("from")) : std::string();
+      if (const auto t = js::pointer_tokens(target); !target.empty() && t && !t->empty()) {
+        const Json* parent = js::at(stepped, js::pointer_of(std::vector<std::string>(t->begin(), t->end() - 1)));
+        if (parent && parent->is_array()) {
+          bool tested = false;
+          if (k > 0 && detail::text(operations.items[k - 1].get("op")) == "test")
+            if (const auto g = js::pointer_tokens(detail::text(operations.items[k - 1].get("path"))); g && g->size() <= t->size() && std::equal(g->begin(), g->end(), t->begin()))
+              tested = true;
+          if (!tested) {
+            out.why = "the patch's operation " + std::to_string(k + 1) + " takes " + target + " out of a list by its place and tests nothing first: a bill says what it takes out of a list";
+            return out;
+          }
+        }
+      }
+      const js::Patched one = js::patch(stepped, Json::array({op}));
+      if (!one.ok) break;  // the whole patch is applied below, which says where it fails
+      stepped = one.value;
+    }
+  }
+  const js::Patched patched = js::patch(c.source, operations);
+  if (!patched.ok) {
+    out.why = operations.is_array() ? "the patch does not apply to the charter in force, at its operation " + std::to_string(patched.operation + 1) + ": " + patched.error
+                                    : "the patch is no JSON Patch (RFC 6902): " + patched.error;
+    return out;
+  }
+  const Json& doc = patched.value;
+  if (!doc.is_object()) {
+    out.why = "the patch would leave the charter no document";
+    return out;
+  }
+  const Change change = changed(c, doc);
+  if (!change.why.empty()) {
+    out.why = change.why;
+    return out;
+  }
+  if (change.parts.empty()) {
+    out.why = "the patch leaves the charter as it is";
+    return out;
+  }
+  out.parts = change.parts, out.places = change.places, out.level = change.level;
+  try {
+    out.next = read(doc);
+  } catch (const std::exception& e) {
+    out.why = std::string("the amended charter does not read: ") + e.what();
+    return out;
+  }
+  out.next.compacts = c.compacts;
+  const std::size_t written = holdings::read(c.source.get("holdings"), c.source.get("access")).norms.size();
+  for (std::size_t k = written; k < c.holdings.norms.size(); k++) out.next.holdings.norms.push_back(c.holdings.norms[k]);
+  if (std::find(out.parts.begin(), out.parts.end(), "behaviour") == out.parts.end())
+    out.next.behaviour_declared = c.behaviour_declared, out.next.behaviour_written = c.behaviour_written, out.next.behaviour = c.behaviour;
+  else if (const auto faults = c.behaviour_declared ? behaviour::revision_faults(c.behaviour, out.next.behaviour) : behaviour::faults(out.next.behaviour); !faults.empty()) {
+    out.why = "the taxonomy is not admitted: " + faults.front();
+    return out;
+  }
+  out.ok = true;
+  return out;
+}
+
 
 }  // namespace thesmos::constitutions

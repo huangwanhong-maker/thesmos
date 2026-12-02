@@ -1038,12 +1038,12 @@ inline const Part& fourth_base() {
   return b;
 }
 
-// The base taxonomy in force, its fifth version (schema/behaviour-5.json, decision 0013), a revision of the fourth that renames nothing:
+// The base taxonomy's fifth version (schema/behaviour-5.json, decision 0013), a revision of the fourth that renames nothing:
 // the author's kind and declared provider, features the registry carries; the category "reading by an operative" (a consult, use, loan
 // or withdrawal by an operative whose provider is declared and not "local"); and the counts-as rule by which such a reading counts as a
 // transmission to its provider, applied where a constitution declares that operatives transmit to their provider (the design record of
 // 2026-11-27, Definition 45): an agent that reads a holding sends it to the model that reads it.
-inline const Part& base() {
+inline const Part& fifth_base() {
   static const Part b = [] {
     Part p = fourth_base();
     p.version = 5, p.revises = 4, p.revised_kinds = {};
@@ -1053,6 +1053,39 @@ inline const Part& base() {
                          read_predicate("kind is one of 'consult', 'use', 'lend', 'withdraw' and author-kind is 'operative' and author-provider is present and not author-provider is 'local'"),
                          false});
     p.counts_as.push_back({"a reading by an operative reaches its provider", "reading by an operative", "transmission", "author-provider", "operatives transmit to their provider"});
+    return p;
+  }();
+  return b;
+}
+
+// The base taxonomy in force, its sixth version (schema/behaviour-6.json, decisions 0016 and 0017), a revision of the fifth that renames
+// nothing: groups formed within a group are an effect primitive, and the end of a group at the term it was formed for an effect by law,
+// the ground's own; the directive form, a declared kind that counts as a request of the type formation, and consent, which counts as
+// an attestation that names a petition; the kinds that act on bills and on formations say so, and read the fields they now read.
+inline const Part& base() {
+  static const Part b = [] {
+    Part p = fifth_base();
+    p.version = 6, p.revises = 5, p.revised_kinds = {};
+    p.effects.push_back({"group", "groups formed within: a petition examined, consented to, decided and registered; a group founded under its certificate; its end", {"group ends"}});
+    const std::vector<std::pair<std::string, std::vector<std::string>>> reads = {
+        {"request", {"name", "charter", "revises", "silence"}}, {"attest", {"formation", "consent"}}, {"answer", {"proposal"}},        {"cancel", {"proposal", "formation"}},
+        {"report", {"formed"}},                                 {"found", {"formed within", "certificate", "heads"}}, {"propose", {"title", "form", "dissolve"}}, {"amend", {}}};
+    for (auto& q : p.primitives)
+      for (const auto& [kind, fields] : reads) {
+        if (q.kind != kind) continue;
+        if (std::find(q.effects.begin(), q.effects.end(), "group") == q.effects.end()) q.effects.push_back("group");
+        for (const auto& f : fields)
+          if (std::find(q.reads.begin(), q.reads.end(), f) == q.reads.end()) q.reads.push_back(f);
+      }
+    Declared form;
+    form.kind = "form", form.counts_as = "request", form.force = acts::Force::directive, form.fixed = {{"type", "formation"}};
+    form.valid_when = {read_predicate("field.id is present and field.kind is present and field.name is present and field.charter is present")};
+    p.declared.push_back(form);
+    Declared consent;
+    consent.kind = "consent", consent.counts_as = "attest", consent.force = p.primitive("attest")->force;
+    consent.valid_when = {read_predicate("field.formation is present")};
+    p.declared.push_back(consent);
+    p.triggers.push_back({"a group past the term it was formed for ends", "group ends", "", 0, "", 0, true});
     return p;
   }();
   return b;
@@ -1074,7 +1107,7 @@ inline Part in_force(const Part& part, bool declared) {
   t.version = declared ? part.version : 1;
   t.classes = b.classes, t.effects = b.effects, t.primitives = b.primitives;
   t.levels = b.levels, t.facets = b.facets, t.bridges = b.bridges;
-  const bool extends = !declared || part.extends == "base 1" || part.extends == "base 2" || part.extends == "base 3" || part.extends == "base 4" || part.extends == "base 5";
+  const bool extends = !declared || part.extends == "base 1" || part.extends == "base 2" || part.extends == "base 3" || part.extends == "base 4" || part.extends == "base 5" || part.extends == "base 6";
   if (extends) t.declared = b.declared, t.features = b.features, t.conduct = b.conduct, t.recognition = b.recognition, t.triggers = b.triggers, t.practices = b.practices;
   // The base's counts-as rules apply under declarations a constitution makes (decision 0013): always in force, with the categories and
   // features they read, and inert until the declaration is made.
@@ -1254,8 +1287,8 @@ inline std::vector<std::string> faults(const Part& t) {
   std::vector<std::string> out;
   for (const auto& u : t.unread) out.push_back(u);
   if (t.format != "noetarium.behaviour/1") out.push_back("the taxonomy's format is not noetarium.behaviour/1");
-  if (!t.extends.empty() && t.extends != "base 1" && t.extends != "base 2" && t.extends != "base 3" && t.extends != "base 4" && t.extends != "base 5")
-    out.push_back("a taxonomy extends the base, version 1, 2, 3, 4 or 5, or nothing");
+  if (!t.extends.empty() && t.extends != "base 1" && t.extends != "base 2" && t.extends != "base 3" && t.extends != "base 4" && t.extends != "base 5" && t.extends != "base 6")
+    out.push_back("a taxonomy extends the base, version 1 to 6, or nothing");
   std::set<std::string> names, idents = {"behaviour", "normative_act", "conduct", "event", "state", "measured_state", "observation"};
   for (const auto& l : t.levels) {
     idents.insert(ident(l.name));

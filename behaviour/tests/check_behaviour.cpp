@@ -106,12 +106,13 @@ int main() {
     const bh::Part second = bh::read_part(slurp(std::string(THESMOS_DATA) + "/schema/behaviour-2.json"));
     const bh::Part third = bh::read_part(slurp(std::string(THESMOS_DATA) + "/schema/behaviour-3.json"));
     const bh::Part fourth = bh::read_part(slurp(std::string(THESMOS_DATA) + "/schema/behaviour-4.json"));
-    const bh::Part file = bh::read_part(slurp(std::string(THESMOS_DATA) + "/schema/behaviour-5.json"));
-    s.require("the base taxonomy's five versions read from schema/behaviour.json and behaviour-2.json to behaviour-5.json are those the ground holds, the fifth in "
+    const bh::Part fifth = bh::read_part(slurp(std::string(THESMOS_DATA) + "/schema/behaviour-5.json"));
+    const bh::Part file = bh::read_part(slurp(std::string(THESMOS_DATA) + "/schema/behaviour-6.json"));
+    s.require("the base taxonomy's six versions read from schema/behaviour.json and behaviour-2.json to behaviour-6.json are those the ground holds, the sixth in "
               "force, and none has a fault of form",
-              first == bh::first_base() && second == bh::second_base() && third == bh::third_base() && fourth == bh::fourth_base() && file == bh::base() &&
+              first == bh::first_base() && second == bh::second_base() && third == bh::third_base() && fourth == bh::fourth_base() && fifth == bh::fifth_base() && file == bh::base() &&
                   bh::faults(bh::first_base()).empty() && bh::faults(bh::second_base()).empty() && bh::faults(bh::third_base()).empty() &&
-                  bh::faults(bh::fourth_base()).empty() && bh::faults(bh::base()).empty(),
+                  bh::faults(bh::fourth_base()).empty() && bh::faults(bh::fifth_base()).empty() && bh::faults(bh::base()).empty(),
               file == bh::base() ? (bh::faults(bh::base()).empty() ? (first == bh::first_base() ? "" : "the first version differs") : bh::faults(bh::base()).front())
                                  : bh::canonical(file).substr(0, 300));
     bool placed = bh::base().primitives.size() == acts::ground().size();
@@ -130,9 +131,9 @@ int main() {
     std::vector<std::string> by_law;
     for (const auto& e : bh::base().effects)
       for (const auto& f : e.by_law) by_law.push_back(f);
-    s.require("the effects the law produces with no author are six: a position's end, a commitment's lapse and its overdue mark, a loan's return at its term, an "
-              "agreement's end at its term or notice, and an item's reopening when a taking's term or a redelivery runs out",
-              by_law == std::vector<std::string>{"end position", "lapse", "overdue", "loan returns", "agreement ends", "item reopens"});
+    s.require("the effects the law produces with no author are seven: a position's end, a commitment's lapse and its overdue mark, a loan's return at its term, an "
+              "agreement's end at its term or notice, an item's reopening when a taking's term or a redelivery runs out, and a group's end at the term it was formed for",
+              by_law == std::vector<std::string>{"end position", "lapse", "overdue", "loan returns", "agreement ends", "item reopens", "group ends"});
   }
 
   // ---- 2. A community declares kinds and categories ----------------------------------------------------------------------------------
@@ -164,11 +165,11 @@ int main() {
     s.require("a merge accepted counts as an acceptance and discharges the delivery; the record, declared kinds and all, replays and seals as recorded",
               merged.admitted && c.commitments.at("t1").status == commitments::Status::discharged && replayed.holds(), merged.reason + " / " + replayed.reason);
     const auto b = chronicle::brief(c, "cy");
-    s.require("the briefing gives the kinds the base and the community declare (the base's notice, apply, question and petition first) and what each counts as, and its "
-              "categories of conduct (the base's four, the reading by an operative among them, and the community's), each said decidable or analytic",
-              b.declared.size() == 7 && b.declared[4].find("objection counts as claim") == 0 && b.conduct.size() == 7 &&
+    s.require("the briefing gives the kinds the base and the community declare (the base's notice, apply, question, petition, form and consent first) and what each counts "
+              "as, and its categories of conduct (the base's four, the reading by an operative among them, and the community's), each said decidable or analytic",
+              b.declared.size() == 9 && b.declared[6].find("objection counts as claim") == 0 && b.conduct.size() == 7 &&
                   std::find(b.acts.begin(), b.acts.end(), "objection") != b.acts.end(),
-              b.declared.size() < 5 ? "" : b.declared[4]);
+              b.declared.size() < 7 ? "" : b.declared[6]);
   }
 
   // ---- 3. Declarations refused ------------------------------------------------------------------------------------------------------

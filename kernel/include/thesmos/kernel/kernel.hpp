@@ -6,6 +6,11 @@
 // the model it runs). The origin of a party under control is the first party reached along control that is not an operative;
 // under provision, its provider. Sameness of origin is sameness under a named criterion, and parties whose traces coincide
 // stay distinct until a declared relation joins them (the design record of 2026-11-25, Definitions 1 to 3).
+//
+// Since decision 0016 the general word for a party constituted by a charter among parties is the group: persons and operatives group
+// under norms and form an entity, whose members may be groups in turn, to any depth. "group" is read as the kind that "community"
+// names, and the kind is written "community" as before, so that every sealed record keeps its text. Society, community, commons and the
+// rest are kinds of group, an open vocabulary that a charter's order and a formation rule name.
 
 #pragma once
 
@@ -34,7 +39,7 @@ inline std::optional<Kind> kind_named(std::string_view w) {
   if (w == "person") return Kind::person;
   if (w == "organisation") return Kind::organisation;
   if (w == "operative") return Kind::operative;
-  if (w == "community") return Kind::community;
+  if (w == "community" || w == "group") return Kind::community;  // decision 0016: one kind under both words
   return std::nullopt;
 }
 

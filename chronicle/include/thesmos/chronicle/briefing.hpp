@@ -20,7 +20,7 @@
 namespace thesmos::chronicle {
 
 struct Work {
-  std::string kind;  // check, offer, owed, accept, answer, vote
+  std::string kind;  // e.g. check, offer, award, owed, accept, answer, vote
   std::string id, what;
 };
 
@@ -44,6 +44,7 @@ struct Briefing {
   // with its reservations and any withdrawal under way.
   std::string reaches;
   std::vector<std::string> counts_as, compacts;
+  std::vector<std::string> acting;  // the offices it acts in while they are vacant, with their powers (decision 0018)
 };
 
 // The targets a briefing considers: every holding not withdrawn that the party may know of (by its visibility, for the positions the
@@ -80,7 +81,7 @@ inline std::vector<thesmos::holdings::Target> targets(const State& s, const std:
 // The briefing of a party at a turn (by default the turn of the last act), acting under a mandate or in its own name, with the
 // purpose it declares (if any).
 inline Briefing brief(const State& s, const std::string& party, const std::string& mandate = {}, const std::string& purpose = {}, long long turn = -1) {
-  if (turn < 0) turn = s.acts.empty() ? 0 : s.acts.back().turn;
+  if (turn < 0) turn = reading_turn(s);
   Briefing b;
   const auto x = situation(s, party, mandate, turn);
   b.party = party, b.bearer = x.bearer, b.mission = s.rules.purpose, b.order = s.rules.order;
@@ -142,8 +143,20 @@ inline Briefing brief(const State& s, const std::string& party, const std::strin
     if (const std::string of = origin_of(s, h.depositor), from = origin_of(s, h.deposited_by);
         h.pending && thesmos::holdings::sees(h.visibility, held) && po != of && po != from && bo != of && bo != from)
       b.work.push_back({"check", id, "a deposit of " + h.kind + (h.within.empty() ? "" : " within the " + h.within) + " by " + h.depositor + " awaits a check by another origin"});
+  Act take;
+  take.author = party, take.kind = "take", take.turn = turn, take.mandate = mandate;
+  if (!s.acts.empty() && turn == s.acts.back().turn) take.when = s.acts.back().when;
+  const bool may_take = detail::authority(s, take).empty();
   for (const auto& [id, c] : s.commitments) {
-    if (s.work_of.count(id)) continue;  // a taking of posted work: its own entries below (decision 0012)
+    const auto work = s.work_of.find(id);
+    if (work != s.work_of.end()) {
+      if (may_take && c.status == Status::conditional) {
+        take.fields["id"] = id;
+        if (detail::award_fault(s, take, x.bearer, c, s.work_items.at(work->second)).empty())
+          b.work.push_back({"award", id, "an offer by " + c.by + " to take " + work->second + " awaits an award"});
+      }
+      continue;
+    }
     const std::string what = std::to_string(c.amount) + (c.unit.empty() ? "" : " " + c.unit) + (c.matter.empty() ? "" : " on " + c.matter);
     if (c.status == Status::conditional && c.debtor != x.bearer && (c.creditor.empty() || c.creditor == x.bearer || c.creditor == party))
       b.work.push_back({"offer", id, "an offer of " + what + " by " + c.debtor + " awaits taking"});
@@ -158,7 +171,7 @@ inline Briefing brief(const State& s, const std::string& party, const std::strin
     b.work.push_back({"answer", id, "a claim by " + k.claimant + " against " + k.against + " awaits an answer"});
   }
   // Items (decision 0011): its own, with their status; those it may answer on their routes; the rulings in force.
-  const long long now = s.acts.empty() ? 0 : s.acts.back().turn;
+  const long long now = reading_turn(s);
   for (const auto& [id, i] : s.items) {
     if (i.author == party || i.bearer == party || i.author == x.bearer) b.items.push_back(i);
     if (may_answer(s, i, party, x.bearer))
@@ -197,11 +210,98 @@ inline Briefing brief(const State& s, const std::string& party, const std::strin
         b.work.push_back({"accept", t.commitment, "the work on " + id + " by " + t.taker + " awaits acceptance"});
     }
   }
+  // The formation of groups within (decision 0017): a consent awaited from the party or from an operative it answers for; a petition
+  // it may decide, by its office, as any one member of its body or on review, no party to the petition among those asked; a petition
+  // its body decides by a count, which every member is told of, the founders among them; its own petition returned for revision.
+  for (const auto& [id, q] : s.petitions) {
+    const auto it = s.items.find(id);
+    if (it == s.items.end()) continue;
+    const Item& item = it->second;
+    if (item.status != "open" && item.status != "returned" && item.status != "review") continue;
+    const std::string what = "the petition to form " + q.name + ", a group of kind " + q.kind + ",";
+    bool side = party == item.author || party == item.bearer || x.bearer == item.bearer;
+    for (const auto& founder : founders(q)) {
+      const bool mine = speaks_for(s, party, x.bearer, founder);
+      side = side || mine || (s.parties.has(party) && s.parties.has(founder) && kernel::origin(s.parties, party) == kernel::origin(s.parties, founder));
+      if (mine && item.status != "review" && !q.consents.count(founder) && !speaks_for(s, item.author, item.bearer, founder))
+        b.work.push_back({"consent", id, what + " awaits the consent of " + founder});
+    }
+    if (item.status == "returned" && (party == item.author || party == item.bearer || x.bearer == item.bearer)) b.work.push_back({"revise", id, what + " was returned: " + item.finding});
+    const auto r = s.rules.formation.kinds.find(q.kind);
+    if (r == s.rules.formation.kinds.end()) continue;
+    const auto& f = s.rules.formation;
+    const bool reviewer = !f.review.empty() && (s.member(party, f.review) || s.member(x.bearer, f.review));
+    // A body's count: every member is told what the petition awaits of the body, a proposal that forms it or, once the count has
+    // passed, the entry of its admission; the vote itself is asked with the proposals below.
+    if (item.status != "review" && r->second.by == "decision")
+      if (const auto d = s.rules.aggregation.find(r->second.decision);
+          d != s.rules.aggregation.end() && d->second.rule != "any one" && (s.member(party, d->second.body) || s.member(x.bearer, d->second.body))) {
+        const Examination ex = examine(s, item, q);
+        std::string before, carried;
+        for (const auto& [pid, pr] : s.proposals)
+          if (pr.status == "open" && pr.decision == r->second.decision && pr.change.count("form") && pr.change.at("form") == id) {
+            before = pid;
+            if (detail::decidable(s, pr, turn).empty()) carried = pid;
+          }
+        if (!carried.empty() && ex.complete())
+          b.work.push_back({"decide", id, what + " was carried under " + r->second.decision + " by the proposal " + carried + " and awaits the entry of its admission"});
+        else if (before.empty())
+          b.work.push_back({"decide", id,
+                            what + " awaits a proposal under " + r->second.decision + " that forms it" +
+                                (ex.complete() ? ": its examination passes" : !ex.passes() ? ": its examination finds " + std::to_string(ex.findings.size()) + " to mend" : ": consents are awaited")});
+        if (!(f.silence == "review" && item.due >= 0 && turn > item.due && reviewer)) continue;
+      }
+    if (side) continue;
+    bool decides = false;
+    if (item.status == "review") decides = reviewer;
+    else if (f.silence == "review" && item.due >= 0 && turn > item.due && reviewer) decides = true;
+    else if (r->second.by == "office") {
+      const std::string office = r->second.office.empty() ? f.registrar : r->second.office;
+      decides = s.holds(party, office) || s.holds(x.bearer, office);
+    } else if (r->second.by == "decision") {
+      const auto d = s.rules.aggregation.find(r->second.decision);
+      decides = d != s.rules.aggregation.end() && (s.member(party, d->second.body) || s.member(x.bearer, d->second.body));
+    }
+    if (!decides) continue;
+    const Examination ex = examine(s, item, q);
+    b.work.push_back({"decide", id,
+                      what + (item.status == "review" ? " awaits its review" : " awaits a decision") +
+                          (ex.complete() ? ": its examination passes" : !ex.passes() ? ": its examination finds " + std::to_string(ex.findings.size()) + " to mend" : ": consents are awaited")});
+  }
+  // Continuity (decision 0018): the offices the party acts in while they are vacant; and, for a member of the residual body, each
+  // vacant office that only the residual decision can fill.
+  for (const auto& [position, bd] : s.rules.boundary)
+    if (!bd.if_vacant.empty() && (s.acts_in(party, position) || s.acts_in(x.bearer, position))) b.acting.push_back(position);
+  if (const auto d = s.rules.aggregation.find(s.rules.continuity.residual); d != s.rules.aggregation.end() && (s.member(party, d->second.body) || s.member(x.bearer, d->second.body)))
+    for (const auto& st : stalls(s, turn))
+      if (st.matter == "office" && !enterable(s, st.id)) b.work.push_back({"fill", st.id, st.waits + ": " + st.remedy});
+  const bool may_amend = std::find(b.acts.begin(), b.acts.end(), "amend") != b.acts.end();
   for (const auto& [id, p] : s.proposals) {
-    if (p.status != "open" || p.votes.count(party)) continue;
+    if (p.status != "open") continue;
     const auto d = s.rules.aggregation.find(p.decision);
-    if (d != s.rules.aggregation.end() && (s.member(party, d->second.body) || s.member(x.bearer, d->second.body)))
-      b.work.push_back({"vote", id, "a proposal before " + d->second.body + ", decided by " + p.decision + ", awaits its vote"});
+    if (d == s.rules.aggregation.end()) continue;
+    if (const long long end = lapses_after(s.rules, p); end >= 0 && turn > end) continue;  // lapsed: it takes no vote and no adoption (decision 0016)
+    std::string what = p.title.empty() ? std::string("a proposal") : "the bill " + p.title;
+    if (const auto form = p.change.find("form"); form != p.change.end())
+      if (const auto q = s.petitions.find(form->second); q != s.petitions.end()) what = "the proposal to form " + q->second.name + ", a group of kind " + q->second.kind + ",";
+    // A proposal that admits a party to a position (an election): named by whom and to what, and, once the count has passed, shown to
+    // a party whose position permits the admission that enters it.
+    const auto admits = p.change.find("admit"), position = p.change.find("position");
+    const bool election = admits != p.change.end() && position != p.change.end();
+    if (election) what = "the proposal to admit " + admits->second + " as " + position->second;
+    if (election && std::find(b.acts.begin(), b.acts.end(), "admit") != b.acts.end() && detail::decidable(s, p, turn).empty())
+      b.work.push_back({"admit", id, what + " was carried under " + p.decision + " and awaits the admission that enters it"});
+    if (!p.votes.count(party) && !p.cast.count(party) && !p.abstained.count(party) && (s.member(party, d->second.body) || s.member(x.bearer, d->second.body)))
+      b.work.push_back({"vote", id, what + " before " + d->second.body + ", decided by " + p.decision + ", awaits its vote"});
+    // The outcome of a decision attested by an office awaits that office, whose holder is no party to the proposal (decision 0019).
+    if (!d->second.attested_by.empty() && p.attested.empty() && (s.holds(party, d->second.attested_by) || s.holds(x.bearer, d->second.attested_by)) && party != p.author &&
+        origin_of(s, party) != origin_of(s, p.author))
+      b.work.push_back({"attest", id, what + " awaits the attestation of its outcome" + (d->second.method.empty() ? std::string() : " by the method " + d->second.method) + ": " +
+                                          std::to_string(p.cast.size()) + " ballots are cast"});
+    // A proposal that has passed and is ripe awaits the act that adopts it, from a party whose position permits that act: the
+    // occasion is shown, so that no adoption waits on someone guessing that it is due (decision 0016).
+    if (may_amend && constitutions::decides_at(s.rules, p.decision) >= 0 && detail::decidable(s, p, turn).empty())
+      b.work.push_back({"adopt", id, what + " has passed under " + p.decision + " and awaits its adoption by an act of amendment"});
   }
   return b;
 }

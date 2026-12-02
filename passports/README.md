@@ -15,3 +15,5 @@ The document stands beneath the chronicle so that a host's fold can verify a pas
 ## 3. Checks
 
 This module's types are checked where passports are issued and presented: `crossings/tests/check_passports.cpp` (issued, witnessed, verified, written and read back, refused for every fault of the document) and `crossings/tests/check_presentation.cpp` (presented at a host and verified by its fold).
+
+Since decision 0017 a `Presentation` carries the host's upstream chain, and a mandate that names `within:<group>` may be used in every group formed within that group. Since decision 0019 the issuing act of a root mandate whose principal is a group is accepted, made by the hand of the group's office, where the passport's home is that group.

@@ -85,7 +85,8 @@ thesmos_module(work LIBRARIES symploke::jsonld)  # decision 0012
 thesmos_module(compacts LIBRARIES archeion::fixity symploke::jsonld)  # decision 0013
 thesmos_module(disclosure LIBRARIES thesmos::holdings archeion::fixity symploke::jsonld)  # decision 0010
 thesmos_module(passports LIBRARIES thesmos::acts thesmos::holdings archeion::fixity symploke::jsonld apodeixis::kernel)  # decisions 0007, 0009
-thesmos_module(constitutions LIBRARIES thesmos::kernel thesmos::holdings thesmos::behaviour thesmos::work thesmos::procedures thesmos::compacts symploke::jsonld)
+thesmos_module(formation LIBRARIES thesmos::kernel symploke::jsonld morphe::formal)  # decision 0017
+thesmos_module(constitutions LIBRARIES thesmos::kernel thesmos::holdings thesmos::behaviour thesmos::work thesmos::procedures thesmos::compacts thesmos::formation symploke::jsonld)
 thesmos_module(chronicle LIBRARIES thesmos::acts thesmos::commitments thesmos::constitutions thesmos::procedures thesmos::passports thesmos::disclosure archeion::fixity
                CHECK_LIBRARIES kategoria::script)
 thesmos_module(norms LIBRARIES thesmos::acts morphe::arithmetic)

@@ -227,12 +227,30 @@ int main() {
   // ---- 4. An award, an item that waits, and a life amended ---------------------------------------------------------------------------
   {
     ch::step(st, post("o1", "overview", ++turn));
+    auto sees_offer = [&](const State& state, const std::string& party, const std::string& grant = "") {
+      for (const auto& w : ch::brief(state, party, grant).work)
+        if (w.kind == "award" && w.id == "c8") return true;
+      return false;
+    };
+    const bool before_offer = sees_offer(st, "sam");
     const auto commit = ch::step(st, by("w-a", "commit", turn, {{"id", "c8"}, {"item", "o1"}}));
     const auto offer = ch::step(st, by("w-a", "offer", turn, {{"id", "c8"}, {"item", "o1"}}));
     const bool open_after_offer = ch::work_state(st, st.work_items.at("o1"), turn) == "open";
+    State offered = st;
     const auto awarded = ch::step(st, act("sam", "take", turn, {{"id", "c8"}}));
     s.require("an overview is awarded: the writer's own commitment refused, its offer leaves the item open, and the steward's taking of the offer gives it the item",
               !commit.admitted && offer.admitted && open_after_offer && awarded.admitted && ch::work_state(st, st.work_items.at("o1"), turn) == "taken", commit.reason + " / " + awarded.reason);
+    s.require("the awarding office's briefing lists the offer by its commitment while awardable; the open item alone, a different office and a completed award give no entry",
+              !before_offer && sees_offer(offered, "sam") && !sees_offer(offered, "rae") && !sees_offer(st, "sam"));
+    auto grant = mandate("sam", "r-a", turn);
+    grant.grant->id = "office-check", grant.grant->kinds = {"accept"};
+    const auto checking = ch::step(offered, grant);
+    grant.grant->id = "office-award", grant.grant->kinds = {"take"};
+    const auto taking = ch::step(offered, grant);
+    const bool may_award = sees_offer(offered, "r-a", "office-award");
+    const auto revoked = ch::step(offered, act("sam", "revoke", turn, {{"which", "office-award"}}));
+    s.require("an operative representing the awarding office sees its offer only under a standing mandate covering take",
+              checking.admitted && taking.admitted && may_award && !sees_offer(offered, "r-a", "office-check") && revoked.admitted && !sees_offer(offered, "r-a", "office-award"));
     ch::step(st, post("sum", "summary", turn));
     const bool waits = ch::work_state(st, st.work_items.at("sum"), turn) == "waiting";
     const auto too_early = ch::step(st, by("w-b", "commit", turn, {{"id", "c9"}, {"item", "sum"}}));

@@ -258,6 +258,23 @@ int main() {
 
   // ---- 3. Recognition and reports of status ------------------------------------------------------------------------------------------
   {
+    State issuer_host = host("atelier", host_rules("witnessed"), {}, day(1));
+    const auto made = x::witness(issuer_host, "atelier", "rae", 1, home_head, day(2));
+    auto own = pass;
+    own.witnesses.push_back(made.witness);
+    chronicle::step(issuer_host, report_head(home_head, 1, day(4)));
+    auto wrong_base = own;
+    wrong_base.witnesses.front().at.root.front() ^= 1;
+    const auto wrong = chronicle::step(issuer_host, presenting(wrong_base, 1, day(4)));
+    auto too_long = own;
+    too_long.witnesses.front().at.size = issuer_host.journal.entries.size() + 1;
+    const auto future = chronicle::step(issuer_host, presenting(too_long, 1, day(4)));
+    const auto result = chronicle::step(issuer_host, presenting(own, 1, day(4)));
+    s.require("a host verifies its own earlier witness against an actual admitted prefix, with no self-recognition",
+              made.admitted && !wrong.admitted && !future.admitted && result.admitted, made.reason + " / " + result.reason);
+  }
+
+  {
     State g = host("atelier", host_rules("recognised", false));
     const auto unempowered = chronicle::step(g, recognising("ana-home", "evidence", 1));
     State k = host("atelier", host_rules("recognised"));

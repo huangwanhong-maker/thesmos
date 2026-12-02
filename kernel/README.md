@@ -13,3 +13,5 @@ A party is an identified participant of one declared kind: a person, an organisa
 ## 3. Checks
 
 In `mandates/tests`: origins along control, an undeclared controller, provision.
+
+Since decision 0016 `group` is the general word for a party constituted by a charter among parties, read as the kind that `community` names; the kind is written `community`, so that sealed records keep their text.

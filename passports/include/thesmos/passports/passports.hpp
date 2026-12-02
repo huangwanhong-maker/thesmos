@@ -44,6 +44,15 @@ struct Head {
 
 inline bool same(const Head& a, const Head& b) { return a.community == b.community && a.size == b.size && a.root == b.root; }
 
+inline std::string leaf(const archeion::fixity::Entry& e) { return e.seal + "\x1e" + e.about; }
+
+inline std::vector<std::string> leaves(const archeion::fixity::Journal& journal) {
+  std::vector<std::string> out;
+  out.reserve(journal.entries.size());
+  for (const auto& entry : journal.entries) out.push_back(leaf(entry));
+  return out;
+}
+
 // A notary's witness of a head: the attestation it entered in its own chronicle, naming the community, the number of entries and the
 // root, with the attestation's proof of inclusion under the notary's head. A verifier rebuilds the attestation from the head it is
 // shown, so a witness attests that head and no other.
@@ -119,6 +128,9 @@ struct Trust {
 // A part left empty is not checked.
 struct Presentation {
   std::string at, host, credential;
+  // The host's upstream chain (decision 0017): a mandate that names "within:<group>" may be used in every group formed within that
+  // group, at any depth, so that a principal may send an agent into groups not yet formed when the mandate is issued.
+  std::vector<std::string> within = {};
 };
 
 // Whether a passport holds, from the document alone: every link is an act of mandate made by its principal and joined to the one
@@ -137,7 +149,10 @@ inline apodeixis::kernel::Verdict verify(const Passport& p, const Trust& trust, 
     const acts::Act& a = p.chain[k].act;
     if (a.kind != "mandate" || !a.grant) return Verdict::no(claim, "link " + std::to_string(k + 1) + " of the chain is not an act of mandate", k);
     const mandates::Mandate& m = *a.grant;
-    if (a.author != m.principal) return Verdict::no(claim, "the act that issued " + m.id + " is not made by its principal", k);
+    // A group issues a root mandate in its own name by the hand of an office its rules empower (decision 0019): the act is of the
+    // group's own record, the passport's home, whose fold admitted it under those rules.
+    const bool by_office = k == 0 && p.principal.kind == kernel::Kind::community && m.principal == p.principal.id && p.home == p.principal.id;
+    if (a.author != m.principal && !by_office) return Verdict::no(claim, "the act that issued " + m.id + " is not made by its principal", k);
     if (k == 0 ? !m.parent.empty() : m.parent != p.chain[k - 1].act.grant->id)
       return Verdict::no(claim, "the links of the chain do not join: " + m.id + (k == 0 ? " is not a root" : " is not issued under the link before it"), k);
     if (!links.emplace(m.id, m).second) return Verdict::no(claim, "the chain names " + m.id + " twice", k);
@@ -177,7 +192,8 @@ inline apodeixis::kernel::Verdict verify(const Passport& p, const Trust& trust, 
     if (!leaf.since.empty() && shown.at < leaf.since) return Verdict::no(claim, "the passport's term has not begun: it runs from " + leaf.since);
     if (!leaf.until.empty() && shown.at > leaf.until) return Verdict::no(claim, "the passport's term has ended: it ran to " + leaf.until);
   }
-  if (!shown.host.empty() && !mandates::names(leaf, shown.host))
+  if (!shown.host.empty() && !mandates::names(leaf, shown.host) &&
+      std::none_of(shown.within.begin(), shown.within.end(), [&](const std::string& g) { return mandates::names(leaf, "within:" + g); }))
     return Verdict::no(claim, "the mandate does not name " + shown.host + " among the communities in which it may be used");
   if (!shown.credential.empty()) {
     if (leaf.credential.empty()) return Verdict::no(claim, "the mandate names no credential");
